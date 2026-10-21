@@ -685,62 +685,147 @@ async function runSync() {
 // REGISTER ATTENDANCE
 // ==========================================
 
-function registerAttendance() {
+function normalizeSearchText(value) {
 
-    const code =
+    return String(value || "")
+        .trim()
+        .replace(/\s+/g, " ")
+        .toLowerCase();
+}
+
+
+function findChildFromInput() {
+
+    const value =
         codeInput.value.trim();
 
 
-    if (!code) {
+    if (!value) {
+
+        return {
+            error: "اكتب الكود أو الاسم"
+        };
+
+    }
+
+
+    // If the user entered a 4-digit code
+    if (/^[3456]\d{3}$/.test(value)) {
+
+        const child =
+            students.find(
+                child =>
+                    String(child.code)
+                    === value
+            );
+
+
+        if (!child) {
+
+            return {
+                error: "الكود غير موجود"
+            };
+
+        }
+
+
+        return {
+            child: child
+        };
+    }
+
+
+    // Search by name
+
+    const searchName =
+        normalizeSearchText(value);
+
+
+    // First try exact name
+    const exactMatches =
+        students.filter(
+            child =>
+                normalizeSearchText(
+                    child.name
+                )
+                === searchName
+        );
+
+
+    if (exactMatches.length === 1) {
+
+        return {
+            child: exactMatches[0]
+        };
+    }
+
+
+    if (exactMatches.length > 1) {
+
+        return {
+            error:
+                "يوجد أكثر من اسم مطابق ، استخدم الكود"
+        };
+    }
+
+
+    // Then try part of the name
+    const partialMatches =
+        students.filter(
+            child =>
+                normalizeSearchText(
+                    child.name
+                )
+                .includes(
+                    searchName
+                )
+        );
+
+
+    if (partialMatches.length === 1) {
+
+        return {
+            child: partialMatches[0]
+        };
+    }
+
+
+    if (partialMatches.length === 0) {
+
+        return {
+            error:
+                "الاسم أو الكود غير موجود"
+        };
+    }
+
+
+    return {
+        error:
+            "يوجد أكثر من اسم مطابق، اكتب الاسم كاملًا"
+    };
+}
+
+function registerAttendance() {
+
+    const result =
+        findChildFromInput();
+    if (result.error) {
 
         showError(
-            "Please Enter The Code"
+            result.error
         );
 
         return;
     }
-
-
-    if (
-        !/^[3456]\d{3}$/
-            .test(code)
-    ) {
-
-        showError(
-            "Invalid Code"
-        );
-
-        clearInput();
-
-        return;
-    }
-
 
     const student =
-        students.find(
-            student =>
-                String(
-                    student.code
-                )
-                === code
+        result.child;
+    const code =
+        String(
+            student.code
         );
-
-
-    if (!student) {
-
-        showError(
-            "The Code Is Not Found"
-        );
-
-        clearInput();
-
-        return;
-    }
-
-
     const today =
         getToday();
-
 
     const alreadyRegistered =
         attendance.some(
@@ -757,26 +842,19 @@ function registerAttendance() {
                 === today
         );
 
-
-    if (
-        alreadyRegistered
-    ) {
+    if (alreadyRegistered) {
 
         showError(
-            `${student.name}
-            - Attendance Already Registered`
+            `${student.name} - تم تسجيل الحضور بالفعل`
         );
 
         clearInput();
 
         return;
     }
-
-
     const record = {
 
-        code:
-            code,
+        code: code,
 
         name:
             student.name,
@@ -792,18 +870,16 @@ function registerAttendance() {
             today
 
     };
-
-
     attendance.push(
         record
     );
-
-
     const alreadyPending =
         pendingAttendance.some(
             pending =>
 
-                pending.code
+                String(
+                    pending.code
+                )
                 === code
 
                 &&
@@ -812,21 +888,14 @@ function registerAttendance() {
                 === today
         );
 
-
-    if (
-        !alreadyPending
-    ) {
+    if (!alreadyPending) {
 
         pendingAttendance.push(
             record
         );
-
     }
 
-
     saveLocalData();
-
-
     message.innerHTML = `
 
         <div class="success">
@@ -835,30 +904,15 @@ function registerAttendance() {
 
             <br>
 
-            Attendance Registered Successfully
-
-            ${
-                navigator.onLine
-                ?
-                ""
-                :
-                "<br>Saved Offline"
-            }
+            تم تسجيل الحضور بنجاح
 
         </div>
 
     `;
 
-
     clearInput();
-
-
     refreshUI();
-
-
-    if (
-        navigator.onLine
-    ) {
+    if (navigator.onLine) {
 
         runSync();
 
