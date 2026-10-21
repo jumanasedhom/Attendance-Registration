@@ -809,6 +809,7 @@ function registerAttendance() {
 
     const result =
         findChildFromInput();
+
     if (result.error) {
 
         showError(
@@ -904,7 +905,7 @@ function registerAttendance() {
 
             <br>
 
-            تم تسجيل الحضور بنجاح
+            تم تسجيل الحضور
 
         </div>
 
