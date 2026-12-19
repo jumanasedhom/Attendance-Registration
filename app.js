@@ -805,10 +805,11 @@ function findChildFromInput() {
     };
 }
 
-function registerAttendance() {
+async function registerAttendance() {
 
     const result =
         findChildFromInput();
+
 
     if (result.error) {
 
@@ -819,105 +820,255 @@ function registerAttendance() {
         return;
     }
 
+
     const student =
         result.child;
+
     const code =
         String(
             student.code
         );
+
     const today =
         getToday();
 
-    const alreadyRegistered =
-        attendance.some(
-            record =>
 
-                String(
-                    record.code
-                )
-                === code
+    // ==========================================
+    // OFFLINE
+    // ==========================================
 
-                &&
+    if (!navigator.onLine) {
 
-                record.date
-                === today
+        const alreadyRegistered =
+            attendance.some(
+                record =>
+
+                    String(
+                        record.code
+                    ) === code
+
+                    &&
+
+                    record.date === today
+            );
+
+
+        if (alreadyRegistered) {
+
+            showError(
+                `${student.name} - تم تسجيل الحضور بالفعل`
+            );
+
+            clearInput();
+
+            return;
+        }
+
+
+        const record = {
+
+            code: code,
+
+            name:
+                student.name,
+
+            grade:
+                student.grade
+                ||
+                getGradeFromCode(
+                    code
+                ),
+
+            date:
+                today
+
+        };
+
+
+        attendance.push(
+            record
         );
 
-    if (alreadyRegistered) {
 
-        showError(
-            `${student.name} - تم تسجيل الحضور بالفعل`
-        );
+        const alreadyPending =
+            pendingAttendance.some(
+                pending =>
+
+                    String(
+                        pending.code
+                    ) === code
+
+                    &&
+
+                    pending.date === today
+            );
+
+
+        if (!alreadyPending) {
+
+            pendingAttendance.push(
+                record
+            );
+
+        }
+
+
+        saveLocalData();
+
+
+        message.innerHTML = `
+
+            <div class="success">
+
+                ${student.name}
+
+                <br>
+
+                تم تسجيل الحضور
+
+                <br>
+
+                سيتم المزامنة عند عودة الإنترنت
+
+            </div>
+
+        `;
+
 
         clearInput();
 
+        refreshUI();
+
         return;
     }
-    const record = {
 
-        code: code,
 
-        name:
-            student.name,
 
-        grade:
-            student.grade
-            ||
-            getGradeFromCode(
-                code
-            ),
+    // ==========================================
+    // ONLINE
+    // ALWAYS CHECK GOOGLE SHEET
+    // ==========================================
 
-        date:
-            today
+    try {
 
-    };
-    attendance.push(
-        record
-    );
-    const alreadyPending =
-        pendingAttendance.some(
-            pending =>
+        attendanceButton.disabled =
+            true;
 
-                String(
-                    pending.code
+
+        message.innerHTML = `
+
+            <div>
+                جاري تسجيل الحضور...
+            </div>
+
+        `;
+
+
+        const response =
+            await jsonpRequest({
+
+                action:
+                    "register",
+
+                code:
+                    code,
+
+                date:
+                    today
+
+            });
+
+
+        if (!response.success) {
+
+            throw new Error(
+                response.message
+            );
+
+        }
+
+
+        // لو هو حاضر فعلاً في الشيت
+        if (
+            response.alreadyRegistered
+        ) {
+
+            showError(
+                `${student.name} - تم تسجيل الحضور بالفعل`
+            );
+
+            clearInput();
+
+
+            // نجيب أحدث حالة من الشيت
+            await syncFromSheet();
+
+            return;
+        }
+
+
+        // امسح أي Pending قديم لنفس الطفل
+        pendingAttendance =
+            pendingAttendance.filter(
+                record => !(
+                    String(
+                        record.code
+                    ) === code
+
+                    &&
+
+                    record.date === today
                 )
-                === code
+            );
 
-                &&
 
-                pending.date
-                === today
+        saveLocalData();
+
+
+        message.innerHTML = `
+
+            <div class="success">
+
+                ${student.name}
+
+                <br>
+
+                تم تسجيل الحضور
+
+            </div>
+
+        `;
+
+
+        clearInput();
+
+
+        // نقرأ الشيت من جديد
+        // عشان لو كان "غائب"
+        // يبقى دلوقتي "حاضر"
+        await syncFromSheet();
+
+
+    } catch (error) {
+
+        console.error(
+            error
         );
 
-    if (!alreadyPending) {
 
-        pendingAttendance.push(
-            record
+        showError(
+            error.message
+            ||
+            "حدث خطأ أثناء تسجيل الحضور"
         );
-    }
 
-    saveLocalData();
-    message.innerHTML = `
+    } finally {
 
-        <div class="success">
-
-            ${student.name}
-
-            <br>
-
-            تم تسجيل الحضور
-
-        </div>
-
-    `;
-
-    clearInput();
-    refreshUI();
-    if (navigator.onLine) {
-
-        runSync();
+        attendanceButton.disabled =
+            false;
 
     }
+
 }
 
 async function removeAttendance() {

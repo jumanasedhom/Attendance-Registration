@@ -1,5 +1,5 @@
 const CACHE_NAME =
-    "attendance-app-v10";
+    "attendance-app-v12";
 
 
 const APP_FILES = [
