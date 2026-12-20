@@ -26,7 +26,7 @@
 
     <link
     rel="stylesheet"
-    href="style.css?v=2"
+    href="style.css?v=6"
 >
 
 </head>
@@ -80,6 +80,14 @@
          autocomplete="off"
         autofocus
     >
+
+
+        <!-- قايمة الأطفال اللي اسمهم بيطابق اللي اتكتب -->
+        <div
+            id="nameSuggestions"
+            class="name-suggestions"
+            hidden
+        ></div>
 
 
         <button id="attendanceButton">
@@ -250,10 +258,33 @@
 
     </section>
 
+
+
+    <!-- CLOSE DAY -->
+
+    <section class="section close-day-section">
+
+        <h2>
+            إنهاء الحضور
+        </h2>
+
+        <p class="close-day-hint">
+            لما تخلص تسجيل، اضغط هنا وأي طفل مش متسجل حاضر هيتكتب غائب في الشيت.
+        </p>
+
+        <button
+            id="closeDayButton"
+            class="close-day-button"
+        >
+            إنهاء الحضور وتسجيل الغياب
+        </button>
+
+    </section>
+
 </div>
 
 
-<script src="app.js"></script>
+<script src="app.js?v=6"></script>
 
 </body>
 

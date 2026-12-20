@@ -2,8 +2,46 @@
 // GOOGLE APPS SCRIPT URL
 // ==========================================
 
+// الشيت الأساسي (الموقع المنشور)
+const PRODUCTION_URL =
+    "https://script.google.com/macros/s/AKfycbznubRIu9KdLvHykJ4UNmd3o273xWATgviW2t4RK33EV9TOXJuLTtlOzL-rljfVnzop/exec";
+
+// نسخة من الشيت الأصلي، للتجربة على الجهاز من غير ما نلمس الشيت الأساسي
+const TEST_URL =
+    "https://script.google.com/macros/s/AKfycbzkblHUBccUDdwcUW8_S7fImxCyw65hGg1899l6kuAYBNt--9sIyG96AFdXS4nSPrbBbA/exec";
+
+// الشيت الأساسي بيتكلم بس من الموقع المنشور الأصلي:
+//   https://jumanasedhom.github.io/Attendance-Registration/
+// أي مكان تاني (جهازك أو أي لينك تاني) بيكلم نسخة الشيت
+const PRODUCTION_HOST = "jumanasedhom.github.io";
+const PRODUCTION_PATH = "/Attendance-Registration";
+
+const IS_TEST_MODE = !(
+    location.protocol === "https:"
+    &&
+    location.hostname === PRODUCTION_HOST
+    &&
+    (
+        location.pathname === PRODUCTION_PATH
+        ||
+        location.pathname.startsWith(PRODUCTION_PATH + "/")
+    )
+);
+
 const APPS_SCRIPT_URL =
-    "https://script.google.com/macros/s/AKfycby7SbhJwCMjped9GF48ykzn_rkSO-sIaMQ7vLpVLOVDBz41d_qrYD2o6SelkE6mO4Ve/exec";
+    IS_TEST_MODE
+        ? TEST_URL
+        : PRODUCTION_URL;
+
+// لو الشيت مردّش في الوقت ده نعتبر الطلب فشل
+// (الحضور بيفضل محفوظ على الموبايل ويتبعت تاني)
+const REQUEST_TIMEOUT_MS = 15000;
+
+// إنهاء الحضور بيكتب الغياب ويحسب النسب لكل الصفوف، فبياخد وقت أطول
+const CLOSE_DAY_TIMEOUT_MS = 120000;
+
+// كل قد إيه يحاول يرفع الحضور المستني
+const RETRY_INTERVAL_MS = 20000;
 
 
 
@@ -11,32 +49,35 @@ const APPS_SCRIPT_URL =
 // LOCAL DATA
 // ==========================================
 
-let students =
-    JSON.parse(
-        localStorage.getItem(
-            "students"
-        )
-    ) || [];
+function loadList(key) {
+
+    try {
+
+        const value = JSON.parse(localStorage.getItem(key));
+        return Array.isArray(value) ? value : [];
+
+    } catch (error) {
+
+        return [];
+    }
+}
 
 
-let attendance =
-    JSON.parse(
-        localStorage.getItem(
-            "attendance"
-        )
-    ) || [];
+let students = loadList("students");
 
+// كل الحضور اللي التطبيق يعرفه (من الشيت + اللي اتسجل على الموبايل)
+let attendance = loadList("attendance");
 
-let pendingAttendance =
-    JSON.parse(
-        localStorage.getItem(
-            "pendingAttendance"
-        )
-    ) || [];
+// اللي اتعمل على الموبايل ولسه الشيت مأكدش إنه استلمه:
+// تسجيل حضور، أو حذف حضور (action: "remove")
+// لكل طفل في اليوم عملية واحدة بس، وهي آخر حاجة اتعملت
+// مفيش حاجة بتتشال من هنا غير لما الشيت يرد إنه استلمها
+let pendingAttendance = loadList("pendingAttendance");
 
+let selectedGrade = "Grade 3";
 
-let selectedGrade =
-    "Grade 3";
+// الأكواد اللي بتتبعت للشيت دلوقتي
+const inFlight = new Set();
 
 
 
@@ -44,128 +85,43 @@ let selectedGrade =
 // ELEMENTS
 // ==========================================
 
-const codeInput =
-    document.getElementById(
-        "studentCode"
-    );
+const codeInput = document.getElementById("studentCode");
+const nameSuggestions = document.getElementById("nameSuggestions");
+const attendanceButton = document.getElementById("attendanceButton");
+const removeAttendanceButton = document.getElementById("removeAttendanceButton");
+const closeDayButton = document.getElementById("closeDayButton");
+const message = document.getElementById("message");
+const syncStatus = document.getElementById("syncStatus");
+
+const todayGradeCounts = {
+    "Grade 3": document.getElementById("todayGrade3Count"),
+    "Grade 4": document.getElementById("todayGrade4Count"),
+    "Grade 5": document.getElementById("todayGrade5Count"),
+    "Grade 6": document.getElementById("todayGrade6Count")
+};
+
+const totalStudents = document.getElementById("totalStudents");
+const presentStudents = document.getElementById("presentStudents");
+const absentStudents = document.getElementById("absentStudents");
+const gradeButtons = document.querySelectorAll(".grade-button");
 
 
-const attendanceButton =
-    document.getElementById(
-        "attendanceButton"
-    );
-
-
-const message =
-    document.getElementById(
-        "message"
-    );
-
-
-const todayGrade3Count =
-    document.getElementById(
-        "todayGrade3Count"
-    );
-
-const todayGrade4Count =
-    document.getElementById(
-        "todayGrade4Count"
-    );
-
-const todayGrade5Count =
-    document.getElementById(
-        "todayGrade5Count"
-    );
-
-const todayGrade6Count =
-    document.getElementById(
-        "todayGrade6Count"
-    );
-
-
-const totalStudents =
-    document.getElementById(
-        "totalStudents"
-    );
-
-
-const presentStudents =
-    document.getElementById(
-        "presentStudents"
-    );
-
-
-const absentStudents =
-    document.getElementById(
-        "absentStudents"
-    );
-
-
-const gradeButtons =
-    document.querySelectorAll(
-        ".grade-button"
-    );
-
-
-const syncStatus =
-    document.getElementById(
-        "syncStatus"
-    );
-
-const removeAttendanceButton =
-    document.getElementById(
-        "removeAttendanceButton"
-    );
 
 // ==========================================
-// DATE
+// DATE (آخر يوم جمعة)
 // ==========================================
 
 function getToday() {
 
     const now = new Date();
+    const daysSinceFriday = (now.getDay() - 5 + 7) % 7;
 
+    const friday = new Date(now);
+    friday.setDate(now.getDate() - daysSinceFriday);
 
-    const currentDay =
-        now.getDay();
-
-
-    const daysSinceFriday =
-        (currentDay - 5 + 7) % 7;
-
-
-    const friday =
-        new Date(now);
-
-
-    friday.setDate(
-        now.getDate()
-        -
-        daysSinceFriday
-    );
-
-
-    const year =
-        friday.getFullYear();
-
-
-    const month =
-        String(
-            friday.getMonth() + 1
-        ).padStart(
-            2,
-            "0"
-        );
-
-
-    const day =
-        String(
-            friday.getDate()
-        ).padStart(
-            2,
-            "0"
-        );
-
+    const year = friday.getFullYear();
+    const month = String(friday.getMonth() + 1).padStart(2, "0");
+    const day = String(friday.getDate()).padStart(2, "0");
 
     return `${year}-${month}-${day}`;
 }
@@ -176,32 +132,31 @@ function getToday() {
 // GRADE
 // ==========================================
 
-function getGradeFromCode(
-    code
-) {
-
-    const firstDigit =
-        String(code).charAt(0);
-
+function getGradeFromCode(code) {
 
     const grades = {
-
         "3": "Grade 3",
-
         "4": "Grade 4",
-
         "5": "Grade 5",
-
         "6": "Grade 6"
-
     };
 
+    return grades[String(code).charAt(0)] || null;
+}
 
-    return (
-        grades[firstDigit]
-        ||
-        null
-    );
+
+function gradeOfRecord(record) {
+    return record.grade || getGradeFromCode(record.code);
+}
+
+
+function sameRecord(a, b) {
+    return String(a.code) === String(b.code) && a.date === b.date;
+}
+
+
+function isRemoval(record) {
+    return record.action === "remove";
 }
 
 
@@ -212,28 +167,15 @@ function getGradeFromCode(
 
 function saveLocalData() {
 
-    localStorage.setItem(
-        "students",
-        JSON.stringify(
-            students
-        )
-    );
+    localStorage.setItem("students", JSON.stringify(students));
+    localStorage.setItem("attendance", JSON.stringify(attendance));
+    localStorage.setItem("pendingAttendance", JSON.stringify(pendingAttendance));
+}
 
 
-    localStorage.setItem(
-        "attendance",
-        JSON.stringify(
-            attendance
-        )
-    );
-
-
-    localStorage.setItem(
-        "pendingAttendance",
-        JSON.stringify(
-            pendingAttendance
-        )
-    );
+// نطلب من المتصفح ميمسحش بيانات التطبيق لوحده
+if (navigator.storage && navigator.storage.persist) {
+    navigator.storage.persist().catch(() => {});
 }
 
 
@@ -242,160 +184,138 @@ function saveLocalData() {
 // JSONP REQUEST
 // ==========================================
 
-function jsonpRequest(
-    params
-) {
+function jsonpRequest(params, timeoutMs = REQUEST_TIMEOUT_MS) {
 
-    return new Promise(
-        (resolve, reject) => {
+    return new Promise((resolve, reject) => {
 
+        if (!APPS_SCRIPT_URL) {
 
-            const callbackName =
-                "__attendanceCallback_"
-                +
-                Date.now()
-                +
-                "_"
-                +
-                Math.floor(
-                    Math.random()
-                    * 100000
-                );
-
-
-            const script =
-                document.createElement(
-                    "script"
-                );
-
-
-            const url =
-                new URL(
-                    APPS_SCRIPT_URL
-                );
-
-
-            Object.entries(
-                params
-            ).forEach(
-                ([key, value]) => {
-
-                    url.searchParams
-                        .set(
-                            key,
-                            value
-                        );
-
-                }
-            );
-
-
-            url.searchParams
-                .set(
-                    "callback",
-                    callbackName
-                );
-
-
-            const timeout =
-                setTimeout(
-                    function() {
-
-                        cleanup();
-
-                        reject(
-                            new Error(
-                                "Request timeout"
-                            )
-                        );
-
-                    },
-                    12000
-                );
-
-
-            function cleanup() {
-
-                clearTimeout(
-                    timeout
-                );
-
-
-                delete window[
-                    callbackName
-                ];
-
-
-                if (
-                    script.parentNode
-                ) {
-
-                    script.parentNode
-                        .removeChild(
-                            script
-                        );
-                }
-            }
-
-
-            window[
-                callbackName
-            ] =
-                function(data) {
-
-                    cleanup();
-
-                    resolve(data);
-
-                };
-
-
-            script.onerror =
-                function() {
-
-                    cleanup();
-
-                    reject(
-                        new Error(
-                            "Network error"
-                        )
-                    );
-
-                };
-
-
-            script.src =
-                url.toString();
-
-
-            document.head
-                .appendChild(
-                    script
-                );
-
+            reject(new Error("لينك نسخة الشيت لسه متحطش في TEST_URL"));
+            return;
         }
-    );
+
+        const callbackName =
+            "__attendanceCallback_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
+
+        const script = document.createElement("script");
+        const url = new URL(APPS_SCRIPT_URL);
+
+        Object.entries(params).forEach(([key, value]) => {
+            url.searchParams.set(key, value);
+        });
+
+        url.searchParams.set("callback", callbackName);
+
+        const timeout = setTimeout(() => {
+
+            cleanup();
+            reject(new Error("Request timeout"));
+
+        }, timeoutMs);
+
+        function cleanup() {
+
+            clearTimeout(timeout);
+
+            // لو الرد وصل متأخر بعد الـ timeout ميعملش error
+            window[callbackName] = function() {
+                delete window[callbackName];
+            };
+
+            if (script.parentNode) {
+                script.parentNode.removeChild(script);
+            }
+        }
+
+        window[callbackName] = function(data) {
+
+            cleanup();
+            resolve(data || {});
+        };
+
+        script.onerror = function() {
+
+            cleanup();
+            reject(new Error("Network error"));
+        };
+
+        script.src = url.toString();
+        document.head.appendChild(script);
+    });
 }
 
 
 
 // ==========================================
-// STATUS
+// MESSAGES & STATUS
 // ==========================================
 
-function setSyncStatus(
-    text,
-    type = ""
-) {
+// type: success | error | warning | info
+function showMessage(lines, type = "info") {
 
-    syncStatus.textContent =
-        text;
+    message.replaceChildren();
+
+    const box = document.createElement("div");
+    box.className = type;
+
+    [].concat(lines).forEach((line, index) => {
+
+        if (index > 0) {
+            box.appendChild(document.createElement("br"));
+        }
+
+        box.appendChild(document.createTextNode(line));
+    });
+
+    message.appendChild(box);
+}
 
 
-    syncStatus.className =
-        "sync-status "
-        +
-        type;
+function showError(text) {
+    showMessage(text, "error");
+}
+
+
+function setSyncStatus(text, type = "") {
+
+    syncStatus.textContent = text;
+    syncStatus.className = "sync-status " + type;
+}
+
+
+let lastSyncOk = false;
+
+function updateSyncStatus() {
+
+    const count = pendingAttendance.length;
+
+    if (count > 0) {
+
+        setSyncStatus(
+            `${count} حضور محفوظ على الموبايل ومستني يترفع`,
+            "pending"
+        );
+
+    } else if (!navigator.onLine) {
+
+        setSyncStatus("No internet connection", "offline");
+
+    } else if (lastSyncOk) {
+
+        setSyncStatus("Synced", "online");
+
+    } else {
+
+        setSyncStatus("بيحاول يتصل بالشيت...", "syncing");
+    }
+}
+
+
+function clearInput() {
+
+    codeInput.value = "";
+    hideNameChoices();
+    codeInput.focus();
 }
 
 
@@ -406,283 +326,204 @@ function setSyncStatus(
 
 async function syncFromSheet() {
 
-    if (
-        !navigator.onLine
-    ) {
+    const today = getToday();
 
-        setSyncStatus(
-            "Offline - Using saved data",
-            "offline"
-        );
+    const response = await jsonpRequest({
+        action: "snapshot",
+        date: today
+    });
 
-        return;
+    if (!response.success) {
+        throw new Error(response.message || "snapshot failed");
     }
 
+    students = response.students.map(student => ({
+        code: String(student.code),
+        name: student.name,
+        grade: student.grade
+    }));
 
-    try {
+    const sheetToday = response.students
+        .filter(student => student.present)
+        .map(student => ({
+            code: String(student.code),
+            name: student.name,
+            grade: student.grade,
+            date: today
+        }));
 
-        setSyncStatus(
-            "Syncing...",
-            "syncing"
-        );
+    // نقرا الـ pending بعد ما الرد يوصل
+    // عشان أي حضور اتسجل وإحنا مستنيين ميضيعش من العرض
+    const attendanceMap = new Map();
 
+    const pendingToday =
+        pendingAttendance.filter(record => record.date === today);
 
-        const today =
-            getToday();
+    [
+        ...sheetToday,
+        ...pendingToday.filter(record => !isRemoval(record))
+    ].forEach(record => {
+        attendanceMap.set(String(record.code), record);
+    });
 
+    // اللي اتحذف على الموبايل ولسه الحذف موصلش الشيت
+    pendingToday
+        .filter(isRemoval)
+        .forEach(record => attendanceMap.delete(String(record.code)));
 
-        const response =
-            await jsonpRequest({
+    attendance = [
+        ...attendance.filter(record => record.date !== today),
+        ...attendanceMap.values()
+    ];
 
-                action:
-                    "snapshot",
-
-                date:
-                    today
-
-            });
-
-
-        if (
-            !response.success
-        ) {
-
-            throw new Error(
-                response.message
-            );
-        }
-
-
-        students =
-            response.students
-                .map(
-                    student => ({
-
-                        code:
-                            String(
-                                student.code
-                            ),
-
-                        name:
-                            student.name,
-
-                        grade:
-                            student.grade
-
-                    })
-                );
-
-
-        const otherDays =
-            attendance.filter(
-                record =>
-                    record.date
-                    !== today
-            );
-
-
-        const sheetAttendance =
-            response.students
-
-                .filter(
-                    student =>
-                        student.present
-                )
-
-                .map(
-                    student => ({
-
-                        code:
-                            String(
-                                student.code
-                            ),
-
-                        name:
-                            student.name,
-
-                        grade:
-                            student.grade,
-
-                        date:
-                            today
-
-                    })
-                );
-
-
-        const pendingToday =
-            pendingAttendance
-
-                .filter(
-                    record =>
-                        record.date
-                        === today
-                );
-
-
-        const attendanceMap =
-            new Map();
-
-
-        [
-            ...sheetAttendance,
-            ...pendingToday
-        ]
-            .forEach(
-                record => {
-
-                    attendanceMap.set(
-                        String(
-                            record.code
-                        ),
-                        record
-                    );
-
-                }
-            );
-
-
-        attendance = [
-
-            ...otherDays,
-
-            ...attendanceMap
-                .values()
-
-        ];
-
-
-        saveLocalData();
-
-
-        refreshUI();
-
-
-        setSyncStatus(
-            "Synced",
-            "online"
-        );
-
-    } catch (error) {
-
-        console.error(
-            error
-        );
-
-
-        setSyncStatus(
-            "Using offline data",
-            "offline"
-        );
-    }
+    saveLocalData();
+    refreshUI();
 }
 
 
 
 // ==========================================
-// UPLOAD OFFLINE ATTENDANCE
+// UPLOAD PENDING ATTENDANCE
 // ==========================================
 
-async function syncPendingAttendance() {
+let syncPromise = null;
+let syncAgain = false;
 
-    if (
-        !navigator.onLine
-        ||
-        pendingAttendance.length
-        === 0
-    ) {
+// مزامنة واحدة بس في نفس الوقت
+// لو حد طلب مزامنة وهي شغالة، بتتعمل تاني بعد ما تخلص
+function runSync() {
 
-        return;
+    if (syncPromise) {
+
+        syncAgain = true;
+        return syncPromise;
     }
 
-
-    const remaining = [];
-
-
-    for (
-        const record
-        of pendingAttendance
-    ) {
+    syncPromise = (async () => {
 
         try {
 
-            const response =
-                await jsonpRequest({
+            do {
 
-                    action:
-                        "register",
+                syncAgain = false;
+                await uploadPending();
 
-                    code:
-                        record.code,
+                try {
 
-                    date:
-                        record.date
+                    await syncFromSheet();
+                    lastSyncOk = true;
 
-                });
+                } catch (error) {
 
+                    console.error(error);
+                    lastSyncOk = false;
+                }
 
-            if (
-                !response.success
-            ) {
+            } while (syncAgain);
 
-                throw new Error(
-                    response.message
-                );
-            }
+        } finally {
 
-        } catch (error) {
+            syncPromise = null;
+            updateSyncStatus();
+        }
+    })();
 
-            console.error(
-                error
-            );
+    return syncPromise;
+}
 
 
-            remaining.push(
-                record
-            );
+async function uploadPending() {
 
+    // ناخد نسخة من القايمة، ونشيل من القايمة الأصلية
+    // الحضور اللي اترفع بس (من غير ما نكتب فوق أي حاجة اتضافت في النص)
+    const queue = pendingAttendance.slice();
+
+    for (const record of queue) {
+
+        if (!pendingAttendance.some(pending => sameRecord(pending, record))) {
+            continue; // اتشال (اتحذف) وإحنا شغالين
         }
 
+        const result = await uploadRecord(record);
+
+        if (result.networkError) {
+            return; // النت مش شغال، نحاول تاني بعدين
+        }
     }
-
-
-    pendingAttendance =
-        remaining;
-
-
-    saveLocalData();
 }
 
 
+// بيبعت عملية واحدة للشيت (تسجيل أو حذف)
+// بيرجع: { ok, alreadyRegistered } أو { networkError } أو { rejected, message } أو { permanentError, message } أو { skipped }
+async function uploadRecord(record) {
 
-// ==========================================
-// COMPLETE SYNC
-// ==========================================
+    const key = String(record.code) + "|" + record.date;
 
-async function runSync() {
+    if (inFlight.has(key)) {
+        return { skipped: true }; // بيترفع بالفعل من مكان تاني
+    }
 
-    if (
-        !navigator.onLine
-    ) {
+    inFlight.add(key);
 
-        setSyncStatus(
-            "Offline - Attendance will sync later",
-            "offline"
+    try {
+
+        const response = await jsonpRequest({
+            action: isRemoval(record) ? "remove" : "register",
+            code: record.code,
+            date: record.date,
+            grade: record.grade || ""
+        });
+
+        if (!response.success) {
+
+            // الشيت رفض نهائيًا (مثلًا الكود مش موجود): متحاولش تاني
+            if (response.permanent) {
+
+                pendingAttendance = pendingAttendance.filter(
+                    pending => !(sameRecord(pending, record) && isRemoval(pending) === isRemoval(record))
+                );
+
+                if (!isRemoval(record)) {
+                    attendance = attendance.filter(existing => !sameRecord(existing, record));
+                }
+
+                saveLocalData();
+                refreshUI();
+                updateSyncStatus();
+
+                showError(`${record.name || record.code}: ${response.message || "الشيت رفض العملية"}`);
+
+                return { permanentError: true, message: response.message };
+            }
+
+            // الشيت مشغول أو حصلت مشكلة مؤقتة: نسيبه ونحاول تاني
+            console.error(response.message);
+            return { rejected: true, message: response.message };
+        }
+
+        pendingAttendance = pendingAttendance.filter(
+            pending => !(sameRecord(pending, record) && isRemoval(pending) === isRemoval(record))
         );
+        saveLocalData();
+        updateSyncStatus();
 
-        return;
+        return { ok: true, alreadyRegistered: !!response.alreadyRegistered };
+
+    } catch (error) {
+
+        console.error(error);
+        return { networkError: true };
+
+    } finally {
+
+        inFlight.delete(key);
     }
-
-
-    await syncPendingAttendance();
-
-    await syncFromSheet();
 }
 
 
 
 // ==========================================
-// REGISTER ATTENDANCE
+// FIND CHILD
 // ==========================================
 
 function normalizeSearchText(value) {
@@ -696,921 +537,792 @@ function normalizeSearchText(value) {
 
 function findChildFromInput() {
 
-    const value =
-        codeInput.value.trim();
-
+    const value = codeInput.value.trim();
 
     if (!value) {
-
-        return {
-            error: "اكتب الكود أو الاسم"
-        };
-
+        return { error: "اكتب الكود أو الاسم" };
     }
 
+    // بالكود
+    if (/^\d+$/.test(value)) {
 
-    // If the user entered a 4-digit code
-    if (/^[3456]\d{3}$/.test(value)) {
+        const child = students.find(child => String(child.code) === value);
 
-        const child =
-            students.find(
-                child =>
-                    String(child.code)
-                    === value
-            );
+        if (child) {
+            return { child: child };
+        }
 
-
-        if (!child) {
+        // أول مرة التطبيق يتفتح على الموبايل ومفيش نت:
+        // نقبل أي كود صحيح ونسجله، والشيت هيتأكد منه لما النت يرجع
+        if (students.length === 0 && /^[3456]\d{3}$/.test(value)) {
 
             return {
-                error: "الكود غير موجود"
+                child: {
+                    code: value,
+                    name: "كود " + value,
+                    grade: getGradeFromCode(value)
+                }
             };
-
         }
 
-
-        return {
-            child: child
-        };
+        return { error: "الكود غير موجود" };
     }
 
+    // بالاسم: بيتسجل على طول بس لو الاسم مكتوب كامل ومطابق لطفل واحد
+    const searchName = normalizeSearchText(value);
 
-    // Search by name
-
-    const searchName =
-        normalizeSearchText(value);
-
-
-    // First try exact name
-    const exactMatches =
-        students.filter(
-            child =>
-                normalizeSearchText(
-                    child.name
-                )
-                === searchName
-        );
-
+    const exactMatches = students.filter(
+        child => normalizeSearchText(child.name) === searchName
+    );
 
     if (exactMatches.length === 1) {
-
-        return {
-            child: exactMatches[0]
-        };
+        return { child: exactMatches[0] };
     }
 
+    // غير كده: نعرض الأطفال اللي ينفعوا، واللي بيسجل يختار بإيده
+    const matches = findNameMatches(value);
 
-    if (exactMatches.length > 1) {
-
-        return {
-            error:
-                "يوجد أكثر من اسم مطابق ، استخدم الكود"
-        };
+    if (matches.length === 0) {
+        return { error: "الاسم أو الكود غير موجود" };
     }
 
-
-    // Then try part of the name
-    const partialMatches =
-        students.filter(
-            child =>
-                normalizeSearchText(
-                    child.name
-                )
-                .includes(
-                    searchName
-                )
-        );
+    return { choices: matches };
+}
 
 
-    if (partialMatches.length === 1) {
+// كل الأطفال اللي اسمهم فيه الكلام اللي اتكتب
+// اللي اسمه بيبدأ بيه الأول، وبعده اللي فيه كلمة بتبدأ بيه، وبعده الباقي
+function findNameMatches(value) {
 
-        return {
-            child: partialMatches[0]
-        };
+    const searchName = normalizeSearchText(value);
+
+    if (!searchName) {
+        return [];
     }
 
+    const rank = name => {
 
-    if (partialMatches.length === 0) {
-
-        return {
-            error:
-                "الاسم أو الكود غير موجود"
-        };
-    }
-
-
-    return {
-        error:
-            "يوجد أكثر من اسم مطابق، اكتب الاسم كاملًا"
+        if (name.startsWith(searchName)) return 0;
+        if (name.includes(" " + searchName)) return 1;
+        return 2;
     };
-}
 
-async function registerAttendance() {
-
-    const result =
-        findChildFromInput();
-
-
-    if (result.error) {
-
-        showError(
-            result.error
-        );
-
-        return;
-    }
-
-
-    const student =
-        result.child;
-
-    const code =
-        String(
-            student.code
-        );
-
-    const today =
-        getToday();
-
-
-    // ==========================================
-    // OFFLINE
-    // ==========================================
-
-    if (!navigator.onLine) {
-
-        const alreadyRegistered =
-            attendance.some(
-                record =>
-
-                    String(
-                        record.code
-                    ) === code
-
-                    &&
-
-                    record.date === today
-            );
-
-
-        if (alreadyRegistered) {
-
-            showError(
-                `${student.name} - تم تسجيل الحضور بالفعل`
-            );
-
-            clearInput();
-
-            return;
-        }
-
-
-        const record = {
-
-            code: code,
-
-            name:
-                student.name,
-
-            grade:
-                student.grade
-                ||
-                getGradeFromCode(
-                    code
-                ),
-
-            date:
-                today
-
-        };
-
-
-        attendance.push(
-            record
-        );
-
-
-        const alreadyPending =
-            pendingAttendance.some(
-                pending =>
-
-                    String(
-                        pending.code
-                    ) === code
-
-                    &&
-
-                    pending.date === today
-            );
-
-
-        if (!alreadyPending) {
-
-            pendingAttendance.push(
-                record
-            );
-
-        }
-
-
-        saveLocalData();
-
-
-        message.innerHTML = `
-
-            <div class="success">
-
-                ${student.name}
-
-                <br>
-
-                تم تسجيل الحضور
-
-                <br>
-
-                سيتم المزامنة عند عودة الإنترنت
-
-            </div>
-
-        `;
-
-
-        clearInput();
-
-        refreshUI();
-
-        return;
-    }
-
-
-
-    // ==========================================
-    // ONLINE
-    // ALWAYS CHECK GOOGLE SHEET
-    // ==========================================
-
-    try {
-
-        attendanceButton.disabled =
-            true;
-
-
-        message.innerHTML = `
-
-            <div>
-                جاري تسجيل الحضور...
-            </div>
-
-        `;
-
-
-        const response =
-            await jsonpRequest({
-
-                action:
-                    "register",
-
-                code:
-                    code,
-
-                date:
-                    today
-
-            });
-
-
-        if (!response.success) {
-
-            throw new Error(
-                response.message
-            );
-
-        }
-
-
-        // لو هو حاضر فعلاً في الشيت
-        if (
-            response.alreadyRegistered
-        ) {
-
-            showError(
-                `${student.name} - تم تسجيل الحضور بالفعل`
-            );
-
-            clearInput();
-
-
-            // نجيب أحدث حالة من الشيت
-            await syncFromSheet();
-
-            return;
-        }
-
-
-        // امسح أي Pending قديم لنفس الطفل
-        pendingAttendance =
-            pendingAttendance.filter(
-                record => !(
-                    String(
-                        record.code
-                    ) === code
-
-                    &&
-
-                    record.date === today
-                )
-            );
-
-
-        saveLocalData();
-
-
-        message.innerHTML = `
-
-            <div class="success">
-
-                ${student.name}
-
-                <br>
-
-                تم تسجيل الحضور
-
-            </div>
-
-        `;
-
-
-        clearInput();
-
-
-        // نقرأ الشيت من جديد
-        // عشان لو كان "غائب"
-        // يبقى دلوقتي "حاضر"
-        await syncFromSheet();
-
-
-    } catch (error) {
-
-        console.error(
-            error
-        );
-
-
-        showError(
-            error.message
+    return students
+        .map(child => ({ child, name: normalizeSearchText(child.name) }))
+        .filter(item => item.name.includes(searchName))
+        .sort((a, b) =>
+            rank(a.name) - rank(b.name)
             ||
-            "حدث خطأ أثناء تسجيل الحضور"
-        );
-
-    } finally {
-
-        attendanceButton.disabled =
-            false;
-
-    }
-
+            a.child.name.localeCompare(b.child.name, "ar")
+        )
+        .map(item => item.child);
 }
 
-async function removeAttendance() {
-
-    const code =
-        codeInput.value.trim();
 
 
-    if (!code) {
+// ==========================================
+// NAME CHOICES (قايمة الأطفال اللي بتظهر تحت الخانة)
+// ==========================================
 
-        showError(
-            "Please Enter The Code"
-        );
+const MAX_NAME_CHOICES = 8;
 
+const GRADE_LABELS = {
+    "Grade 3": "الصف الثالث",
+    "Grade 4": "الصف الرابع",
+    "Grade 5": "الصف الخامس",
+    "Grade 6": "الصف السادس"
+};
+
+function isPresentToday(child) {
+    return attendance.some(record => sameRecord(record, { code: child.code, date: getToday() }));
+}
+
+function hideNameChoices() {
+
+    nameSuggestions.hidden = true;
+    nameSuggestions.replaceChildren();
+}
+
+// mode: "register" (الطفل اللي هيتختار يتسجل) أو "remove" (يتحذف حضوره)
+function showNameChoices(children, mode) {
+
+    nameSuggestions.replaceChildren();
+
+    const header = document.createElement("div");
+    header.className = "name-suggestions-header";
+
+    if (children.length === 0) {
+
+        header.textContent = "مفيش طفل بالاسم ده";
+        nameSuggestions.appendChild(header);
+        nameSuggestions.hidden = false;
         return;
     }
 
+    header.textContent =
+        mode === "remove"
+            ? "اختار الطفل اللي عايز تحذف حضوره:"
+            : "اختار الطفل:";
 
-    if (
-        !/^[3456]\d{3}$/.test(code)
-    ) {
+    nameSuggestions.appendChild(header);
 
-        showError(
-            "Invalid Code"
-        );
+    children.slice(0, MAX_NAME_CHOICES).forEach(child => {
 
-        clearInput();
+        const present = isPresentToday(child);
 
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "name-choice";
+
+        const name = document.createElement("span");
+        name.className = "name-choice-name";
+        name.textContent = child.name;
+
+        const details = document.createElement("span");
+        details.className = "name-choice-details";
+        details.textContent =
+            `كود ${child.code}` +
+            (GRADE_LABELS[child.grade] ? ` · ${GRADE_LABELS[child.grade]}` : "");
+
+        item.append(name, details);
+
+        if (present) {
+
+            const tag = document.createElement("span");
+            tag.className = "name-choice-tag";
+            tag.textContent = "حاضر";
+            item.appendChild(tag);
+        }
+
+        // في الحذف، اللي مش حاضر ملوش لازمة يتختار
+        if (mode === "remove" && !present) {
+            item.disabled = true;
+        }
+
+        item.addEventListener("click", function() {
+
+            hideNameChoices();
+
+            if (mode === "remove") {
+                removeAttendance(child);
+            } else {
+                registerAttendance(child);
+            }
+        });
+
+        nameSuggestions.appendChild(item);
+    });
+
+    if (children.length > MAX_NAME_CHOICES) {
+
+        const more = document.createElement("div");
+        more.className = "name-suggestions-more";
+        more.textContent =
+            `و ${children.length - MAX_NAME_CHOICES} كمان، اكتب جزء أكبر من الاسم`;
+        nameSuggestions.appendChild(more);
+    }
+
+    nameSuggestions.hidden = false;
+}
+
+// القايمة تظهر وهو بيكتب، بس بعد أول حرف من الاسم التاني (زي "يوسف ع")
+function updateNameChoicesWhileTyping() {
+
+    const value = codeInput.value.trim();
+
+    if (!value || /^\d+$/.test(value) || !/\S\s+\S/.test(value)) {
+        hideNameChoices();
         return;
     }
 
+    showNameChoices(findNameMatches(value), "register");
+}
 
-    const student =
-        students.find(
-            student =>
-                String(student.code)
-                === code
-        );
 
+
+// ==========================================
+// REGISTER ATTENDANCE
+// ==========================================
+
+async function registerAttendance(chosenChild) {
+
+    let student = chosenChild;
 
     if (!student) {
 
-        showError(
-            "The Code Is Not Found"
-        );
+        const result = findChildFromInput();
 
+        if (result.error) {
+
+            showError(result.error);
+            return;
+        }
+
+        if (result.choices) {
+
+            message.replaceChildren();
+            showNameChoices(result.choices, "register");
+            return;
+        }
+
+        student = result.child;
+    }
+
+    const code = String(student.code);
+    const today = getToday();
+
+    const record = {
+        code: code,
+        name: student.name,
+        grade: student.grade || getGradeFromCode(code),
+        date: today
+    };
+
+    if (attendance.some(existing => sameRecord(existing, record))) {
+
+        showError(`${student.name} - تم تسجيل الحضور بالفعل`);
         clearInput();
-
         return;
     }
 
+    if (inFlight.has(code + "|" + today)) {
 
-    const today =
-        getToday();
-
-
-    const isPresent =
-        attendance.some(
-            record =>
-                String(record.code)
-                    === code
-                &&
-                record.date
-                    === today
-        );
-
-
-    if (!isPresent) {
-
-        showError(
-            `${student.name} is not registered today`
-        );
-
-        clearInput();
-
+        showError("الطفل ده بيترفع على الشيت دلوقتي، استنى ثواني وجرب تاني");
         return;
     }
 
+    // 1) نحفظ على الموبايل الأول، قبل أي حاجة
+    // (لو كان في حذف مستني لنفس الطفل، التسجيل ياخد مكانه)
+    attendance.push(record);
+    pendingAttendance = pendingAttendance.filter(pending => !sameRecord(pending, record));
+    pendingAttendance.push(record);
+    saveLocalData();
 
-    const confirmed =
-        confirm(
-            `Remove today's attendance for ${student.name}?`
-        );
+    clearInput();
+    refreshUI();
+    updateSyncStatus();
 
+    showMessage([student.name, "تم تسجيل الحضور"], "success");
 
-    if (!confirmed) {
+    // 2) نحاول نرفعه على طول (من غير ما نوقف اللي بيسجل)
+    const upload = await uploadRecord(record);
 
-        return;
-    }
+    const stillShowingThisChild =
+        message.textContent.includes(student.name);
 
+    if (upload.ok) {
 
-    if (!navigator.onLine) {
+        if (stillShowingThisChild) {
 
-        showError(
-            "Internet connection is required to remove attendance"
-        );
-
-        return;
-    }
-
-
-    try {
-
-        removeAttendanceButton.disabled =
-            true;
-
-
-        message.innerHTML = `
-
-            <div>
-                Removing attendance...
-            </div>
-
-        `;
-
-
-        const response =
-            await jsonpRequest({
-
-                action:
-                    "remove",
-
-                code:
-                    code,
-
-                date:
-                    today
-
-            });
-
-
-        if (!response.success) {
-
-            throw new Error(
-                response.message
+            showMessage(
+                upload.alreadyRegistered
+                    ? [student.name, "كان متسجل حاضر بالفعل"]
+                    : [student.name, "تم تسجيل الحضور"],
+                "success"
             );
         }
 
+        lastSyncOk = true;
+        updateSyncStatus();
+        return;
+    }
 
-        attendance =
-            attendance.filter(
-                record => !(
-                    String(record.code)
-                        === code
-                    &&
-                    record.date
-                        === today
-                )
-            );
+    if (upload.skipped || upload.permanentError) {
+        return; // بيترفع دلوقتي، أو الشيت رفضه ورسالة الخطأ ظهرت
+    }
 
+    // 3) مترفعش: هو لسه محفوظ على الموبايل وهيترفع لوحده
+    if (stillShowingThisChild) {
 
-        pendingAttendance =
-            pendingAttendance.filter(
-                record => !(
-                    String(record.code)
-                        === code
-                    &&
-                    record.date
-                        === today
-                )
-            );
+        // محفوظ على الموبايل وهيترفع لوحده أول ما النت يرجع
+        showMessage([student.name, "تم تسجيل الحضور"], "warning");
+    }
+
+    updateSyncStatus();
+}
 
 
+
+// ==========================================
+// REMOVE ATTENDANCE
+// ==========================================
+
+async function removeAttendance(chosenChild) {
+
+    let student = chosenChild;
+
+    if (!student) {
+
+        const result = findChildFromInput();
+
+        if (result.error) {
+
+            showError(result.error);
+            return;
+        }
+
+        if (result.choices) {
+
+            message.replaceChildren();
+            showNameChoices(result.choices, "remove");
+            return;
+        }
+
+        student = result.child;
+    }
+
+    const code = String(student.code);
+    const today = getToday();
+    const target = { code: code, date: today };
+
+    if (!attendance.some(record => sameRecord(record, target))) {
+
+        showError(`${student.name} مش متسجل حاضر النهارده`);
+        clearInput();
+        return;
+    }
+
+    if (inFlight.has(code + "|" + today)) {
+
+        showError("الحضور ده بيترفع دلوقتي، استنى ثواني وجرب تاني");
+        return;
+    }
+
+    if (!confirm(`حذف حضور النهارده لـ ${student.name}؟`)) {
+        return;
+    }
+
+    const pendingOp =
+        pendingAttendance.find(record => sameRecord(record, target));
+
+    // التسجيل لسه مترفعش على الشيت: نشيله من الموبايل وخلاص
+    if (pendingOp && !isRemoval(pendingOp)) {
+
+        pendingAttendance = pendingAttendance.filter(record => !sameRecord(record, target));
+        attendance = attendance.filter(record => !sameRecord(record, target));
         saveLocalData();
 
-
-        message.innerHTML = `
-
-            <div class="success">
-
-                ${student.name}
-
-                <br>
-
-                Attendance Removed Successfully
-
-            </div>
-
-        `;
-
-
+        showMessage([student.name, "تم حذف الحضور"], "success");
         clearInput();
-
         refreshUI();
+        updateSyncStatus();
+        return;
+    }
+
+    // الحضور مترفع على الشيت: نحفظ الحذف على الموبايل الأول، وبعدين نبعته
+    const removal = {
+        code: code,
+        name: student.name,
+        grade: student.grade || getGradeFromCode(code),
+        date: today,
+        action: "remove"
+    };
+
+    pendingAttendance = pendingAttendance.filter(record => !sameRecord(record, target));
+    pendingAttendance.push(removal);
+    attendance = attendance.filter(record => !sameRecord(record, target));
+    saveLocalData();
+
+    clearInput();
+    refreshUI();
+    updateSyncStatus();
+
+    showMessage([student.name, "تم حذف الحضور"], "success");
+
+    const upload = await uploadRecord(removal);
+
+    const stillShowingThisChild =
+        message.textContent.includes(student.name);
+
+    if (upload.ok) {
+
+        if (stillShowingThisChild) {
+            showMessage([student.name, "تم حذف الحضور"], "success");
+        }
+
+        lastSyncOk = true;
+        updateSyncStatus();
+        return;
+    }
+
+    if (upload.skipped || upload.permanentError) {
+        return;
+    }
+
+    // مفيش نت: الحذف محفوظ على الموبايل وهيتنفذ لوحده
+    if (stillShowingThisChild) {
+
+        // محفوظ على الموبايل وهيتحذف من الشيت لوحده أول ما النت يرجع
+        showMessage([student.name, "تم حذف الحضور"], "warning");
+    }
+
+    updateSyncStatus();
+}
 
 
-        await syncFromSheet();
 
+// ==========================================
+// CLOSE DAY (أي حد مش حاضر يبقى غائب)
+// ==========================================
+
+async function closeDay() {
+
+    const today = getToday();
+
+    closeDayButton.disabled = true;
+    showMessage("بيرفع الحضور المستني الأول...");
+
+    try {
+
+        await runSync();
+
+        if (pendingAttendance.length > 0) {
+
+            showError(
+                `في ${pendingAttendance.length} حضور على الموبايل ده لسه مترفعش. ` +
+                "لازم يترفعوا الأول، اتأكد إن النت شغال وجرب تاني"
+            );
+            return;
+        }
+
+        const [year, month, day] = today.split("-");
+
+        const confirmed = confirm(
+            `إنهاء حضور يوم ${Number(day)}/${Number(month)}/${year}؟\n\n` +
+            "أي طفل مش متسجل حاضر هيتكتب غائب في الشيت.\n" +
+            "(لو حد اتسجل بعد كده هيتحول لحاضر عادي)"
+        );
+
+        if (!confirmed) {
+
+            message.replaceChildren();
+            return;
+        }
+
+        showMessage("جاري تسجيل الغياب...");
+
+        const response = await jsonpRequest({
+            action: "closeDay",
+            date: today
+        }, CLOSE_DAY_TIMEOUT_MS);
+
+        if (!response.success) {
+            throw new Error(response.message || "حصلت مشكلة");
+        }
+
+        showMessage(
+            [
+                "تم إنهاء الحضور",
+                `حاضر: ${response.presentCount ?? "-"}  |  غائب: ${response.absentCount ?? "-"}`
+            ],
+            "success"
+        );
+
+        runSync();
 
     } catch (error) {
 
         console.error(error);
 
-
         showError(
-            error.message
-            ||
-            "Could not remove attendance"
+            error.message === "Request timeout" || error.message === "Network error"
+                ? "إنهاء الحضور محتاج نت، جرب تاني"
+                : error.message
         );
 
     } finally {
 
-        removeAttendanceButton.disabled =
-            false;
-
+        closeDayButton.disabled = false;
     }
-
-}
-
-// ==========================================
-// ERROR
-// ==========================================
-
-function showError(
-    text
-) {
-
-    message.innerHTML = `
-
-        <div class="error">
-
-            ${text}
-
-        </div>
-
-    `;
 }
 
 
 
 // ==========================================
-// INPUT
-// ==========================================
-
-function clearInput() {
-
-    codeInput.value =
-        "";
-
-    codeInput.focus();
-}
-
-
-
-// ==========================================
-// TOTAL TODAY
+// UI
 // ==========================================
 
 function displayAttendanceCount() {
 
-    const today =
-        getToday();
+    const today = getToday();
+    const todayAttendance = attendance.filter(record => record.date === today);
 
+    Object.entries(todayGradeCounts).forEach(([gradeName, element]) => {
 
-    const todayAttendance =
-        attendance.filter(
-            record =>
-                record.date === today
+        const codes = new Set(
+            todayAttendance
+                .filter(record => gradeOfRecord(record) === gradeName)
+                .map(record => String(record.code))
         );
 
-
-    const countForGrade =
-        gradeName => {
-
-            const codes =
-                new Set(
-
-                    todayAttendance
-
-                        .filter(
-                            record => {
-
-                                const grade =
-                                    record.grade
-                                    ||
-                                    getGradeFromCode(
-                                        record.code
-                                    );
-
-                                return grade === gradeName;
-                            }
-                        )
-
-                        .map(
-                            record =>
-                                String(
-                                    record.code
-                                )
-                        )
-
-                );
-
-            return codes.size;
-        };
-
-
-    todayGrade3Count.textContent =
-        countForGrade("Grade 3");
-
-    todayGrade4Count.textContent =
-        countForGrade("Grade 4");
-
-    todayGrade5Count.textContent =
-        countForGrade("Grade 5");
-
-    todayGrade6Count.textContent =
-        countForGrade("Grade 6");
+        element.textContent = codes.size;
+    });
 }
 
-
-// ==========================================
-// GRADE
-// ==========================================
 
 function displayGradeAttendance() {
 
-    const today =
-        getToday();
+    const today = getToday();
 
+    const total = students.filter(student => student.grade === selectedGrade).length;
 
-    const gradeStudents =
-        students.filter(
-            student =>
-                student.grade
-                === selectedGrade
-        );
+    const present = new Set(
+        attendance
+            .filter(record => record.date === today && gradeOfRecord(record) === selectedGrade)
+            .map(record => String(record.code))
+    ).size;
 
-
-    const gradeAttendance =
-        attendance.filter(
-            record =>
-
-                record.grade
-                === selectedGrade
-
-                &&
-
-                record.date
-                === today
-        );
-
-
-    const presentCodes =
-        new Set(
-
-            gradeAttendance.map(
-                record =>
-                    String(
-                        record.code
-                    )
-            )
-
-        );
-
-
-    const total =
-        gradeStudents.length;
-
-
-    const present =
-        presentCodes.size;
-
-
-    const absent =
-        Math.max(
-            total - present,
-            0
-        );
-
-
-    totalStudents.textContent =
-        total;
-
-
-    presentStudents.textContent =
-        present;
-
-
-    absentStudents.textContent =
-        absent;
-
+    totalStudents.textContent = total;
+    presentStudents.textContent = present;
+    absentStudents.textContent = Math.max(total - present, 0);
 }
 
-
-
-// ==========================================
-// REFRESH UI
-// ==========================================
 
 function refreshUI() {
 
     displayAttendanceCount();
-
     displayGradeAttendance();
 }
 
 
+gradeButtons.forEach(button => {
 
-// ==========================================
-// GRADE BUTTONS
-// ==========================================
+    button.addEventListener("click", function() {
 
-gradeButtons.forEach(
-    button => {
+        selectedGrade = button.dataset.grade;
 
-        button.addEventListener(
-            "click",
-            function() {
+        gradeButtons.forEach(btn => btn.classList.remove("active"));
+        button.classList.add("active");
 
-                selectedGrade =
-                    button.dataset.grade;
+        displayGradeAttendance();
+    });
+});
 
 
-                gradeButtons.forEach(
-                    btn =>
-                        btn.classList
-                            .remove(
-                                "active"
-                            )
-                );
-
-
-                button.classList
-                    .add(
-                        "active"
-                    );
-
-
-                displayGradeAttendance();
-
-            }
-        );
-
-    }
-);
 
 // ==========================================
 // EVENTS
 // ==========================================
 
-attendanceButton
-    .addEventListener(
-        "click",
-        registerAttendance
-    );
+attendanceButton.addEventListener("click", () => registerAttendance());
+removeAttendanceButton.addEventListener("click", () => removeAttendance());
+codeInput.addEventListener("input", updateNameChoicesWhileTyping);
+closeDayButton.addEventListener("click", closeDay);
 
+codeInput.addEventListener("keydown", function(event) {
 
-codeInput
-    .addEventListener(
-        "keydown",
-        function(event) {
-
-            if (
-                event.key
-                === "Enter"
-            ) {
-
-                registerAttendance();
-
-            }
-
-        }
-    );
-
-
-
-// Internet returned
-
-window.addEventListener(
-    "online",
-    runSync
-);
-
-
-// Internet lost
-
-window.addEventListener(
-    "offline",
-    function() {
-
-        setSyncStatus(
-            "Offline - Attendance will sync later",
-            "offline"
-        );
-
+    if (event.key === "Enter") {
+        registerAttendance();
     }
-);
+});
 
+// النت رجع
+window.addEventListener("online", runSync);
 
-// App reopened
+// النت قطع
+window.addEventListener("offline", updateSyncStatus);
 
-document.addEventListener(
-    "visibilitychange",
-    function() {
+// التطبيق اتفتح تاني
+document.addEventListener("visibilitychange", function() {
 
-        if (
-            !document.hidden
-            &&
-            navigator.onLine
-        ) {
-
-            runSync();
-
-        }
-
+    if (!document.hidden) {
+        runSync();
     }
-);
+});
 
-removeAttendanceButton
-    .addEventListener(
-        "click",
-        removeAttendance
-    );
+// كل شوية نحاول نرفع الحضور المستني
+setInterval(function() {
+
+    if (pendingAttendance.length > 0) {
+        runSync();
+    }
+
+}, RETRY_INTERVAL_MS);
+
+// تحذير لو حد بيقفل الصفحة وفي حضور لسه مترفعش
+window.addEventListener("beforeunload", function(event) {
+
+    if (pendingAttendance.length > 0) {
+
+        event.preventDefault();
+        event.returnValue = "";
+    }
+});
+
+
 
 // ==========================================
 // START
 // ==========================================
 
-if (navigator.onLine) {
+// نعرض المحفوظ على الموبايل على طول، وبعدين نحدّث من الشيت
+refreshUI();
+updateSyncStatus();
+runSync();
 
-    // Do not show old saved attendance while syncing
-    todayGrade3Count.textContent = "0";
-    todayGrade4Count.textContent = "0";
-    todayGrade5Count.textContent = "0";
-    todayGrade6Count.textContent = "0";
 
-    totalStudents.textContent = "0";
-    presentStudents.textContent = "0";
-    absentStudents.textContent = "0";
 
-    runSync();
+// ==========================================
+// INSTALL BANNER (تثبيت التطبيق على الشاشة الرئيسية)
+// ==========================================
+// بيظهر على الموبايل بس، ولو التطبيق مش متثبت
+// "مش دلوقتي" بتخفيه لحد ما التطبيق يتفتح من جديد
 
-} else {
+const userAgent = navigator.userAgent || "";
 
-    // Use saved data only when there is no internet
-    refreshUI();
+const IS_IOS =
+    /iPhone|iPad|iPod/i.test(userAgent)
+    ||
+    (/Macintosh/.test(userAgent) && navigator.maxTouchPoints > 1);
 
-    setSyncStatus(
-        "Offline - Using saved data",
-        "offline"
+const IS_ANDROID = /Android/i.test(userAgent);
+
+function isInstalled() {
+
+    return (
+        (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches)
+        ||
+        navigator.standalone === true
     );
 }
+
+let installPromptEvent = null;
+
+// كلام عربي ومعاه أسامي أزرار بالإنجليزي، من غير ما الإنجليزي يتقطع أو يتلخبط
+function setMixedText(element, parts) {
+
+    element.replaceChildren(...parts.map(part => {
+
+        if (typeof part === "string") {
+            return document.createTextNode(part);
+        }
+
+        const english = document.createElement("bdi");
+        english.className = "install-banner-en";
+        english.textContent = part.en;
+        return english;
+    }));
+}
+let installBanner = null;
+
+function hideInstallBanner(remember) {
+
+    if (remember) {
+        try { sessionStorage.setItem("installBannerDismissed", "1"); } catch (error) {}
+    }
+
+    if (installBanner) {
+        installBanner.remove();
+        installBanner = null;
+    }
+}
+
+function showInstallBanner() {
+
+    if (!(IS_IOS || IS_ANDROID) || isInstalled()) {
+        return;
+    }
+
+    try {
+        if (sessionStorage.getItem("installBannerDismissed")) {
+            return;
+        }
+    } catch (error) {}
+
+    hideInstallBanner(false);
+
+    installBanner = document.createElement("div");
+    installBanner.className = "install-banner";
+
+    const title = document.createElement("strong");
+    title.textContent = "ثبّت التطبيق على الشاشة الرئيسية";
+
+    const text = document.createElement("div");
+    text.className = "install-banner-text";
+
+    const actions = document.createElement("div");
+    actions.className = "install-banner-actions";
+
+    if (IS_ANDROID && installPromptEvent) {
+
+        const installButton = document.createElement("button");
+        installButton.className = "install-banner-button";
+        installButton.textContent = "تثبيت";
+
+        installButton.addEventListener("click", async function() {
+
+            const promptEvent = installPromptEvent;
+            installPromptEvent = null;
+
+            try {
+
+                promptEvent.prompt();
+                const choice = await promptEvent.userChoice;
+
+                if (choice && choice.outcome === "accepted") {
+                    hideInstallBanner(false);
+                    return;
+                }
+
+            } catch (error) {
+                console.error(error);
+            }
+
+            showInstallBanner();
+        });
+
+        actions.appendChild(installButton);
+
+    } else if (IS_IOS) {
+
+        setMixedText(text, [
+            "اضغط زرار المشاركة ⬆️ تحت، وبعدين اختار ",
+            { en: "Add to Home Screen" },
+            " (إضافة إلى الشاشة الرئيسية)، وافتح التطبيق من الأيقونة دايمًا"
+        ]);
+
+    } else {
+
+        setMixedText(text, [
+            "من النقط التلاتة ⋮ فوق، اختار ",
+            { en: "Add to Home screen" },
+            " أو ",
+            { en: "Install app" },
+            "، وافتح التطبيق من الأيقونة دايمًا"
+        ]);
+    }
+
+    const laterButton = document.createElement("button");
+    laterButton.className = "install-banner-later";
+    laterButton.textContent = "مش دلوقتي";
+    laterButton.addEventListener("click", () => hideInstallBanner(true));
+
+    actions.appendChild(laterButton);
+
+    if (text.childNodes.length) {
+        installBanner.append(title, text, actions);
+    } else {
+        installBanner.append(title, actions);
+    }
+
+    document.body.prepend(installBanner);
+}
+
+// كروم على أندرويد بيبعت ده لما التطبيق يبقى قابل للتثبيت
+window.addEventListener("beforeinstallprompt", function(event) {
+
+    event.preventDefault();
+    installPromptEvent = event;
+    showInstallBanner();
+});
+
+window.addEventListener("appinstalled", function() {
+
+    installPromptEvent = null;
+    hideInstallBanner(false);
+});
+
+showInstallBanner();
 
 
 
@@ -1620,16 +1332,7 @@ if (navigator.onLine) {
 
 if ("serviceWorker" in navigator) {
 
-    window.addEventListener(
-        "load",
-        function() {
-
-            navigator.serviceWorker
-                .register(
-                    "./service-worker.js"
-                );
-
-        }
-    );
-
+    window.addEventListener("load", function() {
+        navigator.serviceWorker.register("./service-worker.js");
+    });
 }

@@ -1,12 +1,12 @@
 const CACHE_NAME =
-    "attendance-app-v12";
+    "attendance-app-v16";
 
 
 const APP_FILES = [
     "./",
     "./index.html",
-    "./style.css",
-    "./app.js",
+    "./style.css?v=6",
+    "./app.js?v=6",
     "./manifest.json",
     "./icon-192.png",
     "./icon-512.png"

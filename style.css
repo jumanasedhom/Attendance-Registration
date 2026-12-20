@@ -660,3 +660,243 @@ button:hover {
     }
 
 }
+
+/* ==========================================
+   SAVED ON PHONE / PENDING
+========================================== */
+
+.warning {
+    color: #b45309;
+
+    font-weight: bold;
+}
+
+.info {
+    color: #555;
+}
+
+.sync-status.pending {
+    color: #b45309;
+}
+
+
+/* ==========================================
+   CLOSE DAY
+========================================== */
+
+.close-day-hint {
+    text-align: center;
+
+    color: #666;
+
+    font-size: 14px;
+
+    margin: 0 0 10px;
+}
+
+.close-day-button {
+    height: 50px;
+
+    padding: 8px;
+
+    border-radius: 13px;
+
+    background: #fff;
+
+    color: #242424;
+
+    border: 2px solid #242424;
+
+    font-size: 17px;
+    font-weight: 600;
+}
+
+.close-day-button:disabled,
+#attendanceButton:disabled,
+#removeAttendanceButton:disabled {
+    opacity: 0.5;
+
+    cursor: wait;
+}
+
+
+/* ==========================================
+   INSTALL BANNER
+========================================== */
+
+.install-banner {
+    background: #1f2937;
+
+    color: #fff;
+
+    padding: 12px 14px;
+
+    text-align: center;
+
+    line-height: 1.6;
+}
+
+.install-banner strong {
+    display: block;
+
+    font-size: 16px;
+}
+
+.install-banner-text {
+    font-size: 14px;
+
+    opacity: 0.9;
+
+    margin: 4px 0 10px;
+}
+
+.install-banner-actions {
+    display: flex;
+
+    gap: 8px;
+
+    justify-content: center;
+}
+
+.install-banner-actions button {
+    width: auto;
+
+    padding: 8px 18px;
+
+    border-radius: 10px;
+
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.install-banner-button {
+    background: #fff;
+
+    color: #1f2937;
+}
+
+.install-banner-later {
+    background: transparent;
+
+    color: #fff;
+
+    border: 1px solid rgba(255, 255, 255, 0.6) !important;
+}
+
+.install-banner-en {
+    white-space: nowrap;
+
+    font-weight: 700;
+
+    direction: ltr;
+}
+
+.install-banner > strong + .install-banner-actions {
+    margin-top: 10px;
+}
+
+
+/* ==========================================
+   NAME CHOICES (قايمة الأسامي)
+========================================== */
+
+.name-suggestions {
+    margin: 6px 0 8px;
+
+    border: 1px solid #ddd;
+
+    border-radius: 13px;
+
+    background: #fff;
+
+    overflow: hidden;
+
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+}
+
+.name-suggestions[hidden] {
+    display: none;
+}
+
+.name-suggestions-header,
+.name-suggestions-more {
+    padding: 8px 14px;
+
+    text-align: right;
+
+    font-size: 14px;
+
+    color: #666;
+
+    background: #f7f7f7;
+}
+
+.name-suggestions-more {
+    text-align: center !important;
+}
+
+.name-choice {
+    display: grid;
+
+    grid-template-columns: 1fr auto;
+
+    grid-template-areas:
+        "name tag"
+        "details tag";
+
+    align-items: center;
+
+    gap: 2px 10px;
+
+    width: 100%;
+
+    padding: 10px 14px;
+
+    background: #fff;
+
+    border-top: 1px solid #eee !important;
+
+    text-align: right;
+
+    color: #222;
+}
+
+.name-choice:active {
+    background: #f0f0f0;
+}
+
+.name-choice:disabled {
+    opacity: 0.45;
+
+    cursor: default;
+}
+
+.name-choice-name {
+    grid-area: name;
+
+    font-size: 17px;
+    font-weight: 600;
+}
+
+.name-choice-details {
+    grid-area: details;
+
+    font-size: 13px;
+
+    color: #777;
+}
+
+.name-choice-tag {
+    grid-area: tag;
+
+    font-size: 13px;
+    font-weight: 700;
+
+    color: #1e7a34;
+
+    background: #e3f4e7;
+
+    padding: 3px 10px;
+
+    border-radius: 20px;
+}
